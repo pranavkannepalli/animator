@@ -4,7 +4,7 @@
  * Your app's public address, once you've deployed it in Problem 13, such as
  * "https://your-username.github.io/animator/".
  */
-export const publicUrl = "";
+export const publicUrl = "https://pranavkannepalli.github.io/animator/";
 
 /** Set to true if you would like your app's URL included in the course gallery. */
 export const includeAppInGallery = false;
