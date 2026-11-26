@@ -334,15 +334,26 @@ describe("ext 3d", () => {
       });
     const a = vertexNormals(mk(false));
     const b = vertexNormals(mk(true));
-    expect(a.size).toBe(6);
-    for (const [k, n] of a) {
-      const m = b.get(k)!;
-      expect(m.x).toBeCloseTo(n.x);
-      expect(m.y).toBeCloseTo(n.y);
-      expect(m.z).toBeCloseTo(n.z);
-      const [x, y, z] = k.split(",").map(Number);
-      expect(dot(n, norm({ x, y, z }))).toBeGreaterThan(0.99);
-    }
+    expect(a.length).toBe(8);
+    a.forEach((fa, i) => {
+      const fb = b[i]!;
+      const corners = mk(false)[i].corners;
+      const c = norm({
+        x: corners[0].x + corners[1].x + corners[2].x,
+        y: corners[0].y + corners[1].y + corners[2].y,
+        z: corners[0].z + corners[1].z + corners[2].z,
+      });
+      // Flipped face lists its corners in reverse; compare by position.
+      const flipped = mk(true)[i].corners;
+      for (let k = 0; k < 3; k++) {
+        const n = fa!.normals[k];
+        const m = fb.normals[flipped.indexOf(corners[k])];
+        expect(m.x).toBeCloseTo(n.x);
+        expect(m.y).toBeCloseTo(n.y);
+        expect(m.z).toBeCloseTo(n.z);
+        expect(dot(n, c)).toBeGreaterThan(0.99);
+      }
+    });
   });
 
   test("ext matte lit vs unlit", () => {
@@ -436,13 +447,118 @@ describe("ext 3d", () => {
         out.push({ kind: "face", corners: [x, y, z], material: matte });
       return out;
     };
-    const ns = vertexNormals([...oct(-300), ...oct(300)]);
-    expect(ns.size).toBe(12);
-    for (const [k, n] of ns) {
-      const [x, y, z] = k.split(",").map(Number);
-      const cx = x < 0 ? -300 : 300;
-      expect(dot(n, { x: x - cx, y, z })).toBeGreaterThan(0);
+    const fs = [...oct(-300), ...oct(300)];
+    const ns = vertexNormals(fs);
+    expect(ns.length).toBe(16);
+    ns.forEach((fn, i) => {
+      const cs = fs[i].corners;
+      const cx = cs[0].x < 0 ? -300 : 300;
+      const out = { x: (cs[0].x + cs[1].x + cs[2].x) / 3 - cx, y: (cs[0].y + cs[1].y + cs[2].y) / 3, z: (cs[0].z + cs[1].z + cs[2].z) / 3 };
+      for (const n of fn!.normals) expect(dot(n, out)).toBeGreaterThan(0);
+    });
+  });
+
+  // Deterministic pseudo-random bits for mixed winding.
+  function rng(seed: number) {
+    let x = seed;
+    return () => {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      return x / 2147483648;
+    };
+  }
+  const tri = (a: Vec3, b: Vec3, c: Vec3, flip: boolean): Face => ({
+    kind: "face",
+    corners: flip ? [c, b, a] : [a, b, c],
+    material: matte,
+  });
+  const close = (p: readonly number[], q: readonly number[], tol: number) => {
+    for (let i = 0; i < 3; i++) expect(Math.abs(p[i] - q[i])).toBeLessThanOrEqual(tol);
+  };
+  /** Shade of fill `f` at the corner whose position is `v`. */
+  const shadeAt = (fill: ReturnType<typeof renderFaces>[number], face: Face, v: Vec3) => {
+    const k = face.corners.findIndex((c) => c.x === v.x && c.y === v.y && c.z === v.z);
+    expect(k).toBeGreaterThanOrEqual(0);
+    return fill.shade(k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0);
+  };
+  const tagged = (fs: Face[]) => fs.map((face, i) => ({ face, start: i, end: i + 1 }));
+
+  // 10x10 cells, z = round(100 sin(0.9 i)) along x, 60-unit grid centred at 0.
+  function waveSheet(): { faces: Face[]; at: (i: number, j: number) => Vec3; cell: (i: number, j: number) => [number, number] } {
+    const r = rng(61);
+    const at = (i: number, j: number): Vec3 => ({ x: (i - 5) * 60, y: (j - 5) * 60, z: Math.round(100 * Math.sin(0.9 * i)) });
+    const faces: Face[] = [];
+    for (let i = 0; i < 10; i++)
+      for (let j = 0; j < 10; j++) {
+        faces.push(tri(at(i, j), at(i + 1, j), at(i + 1, j + 1), r() < 0.5));
+        faces.push(tri(at(i, j), at(i + 1, j + 1), at(i, j + 1), r() < 0.5));
+      }
+    return { faces, at, cell: (i, j) => [2 * (10 * i + j), 2 * (10 * i + j) + 1] };
+  }
+
+  test("ext wave sheet keeps all faces", () => {
+    const { faces } = waveSheet();
+    expect(renderFaces(tagged(faces)).length).toBe(200);
+  });
+
+  test("ext wave sheet shading is continuous", () => {
+    // Column slopes in degrees: 52, 18, -42, -55, -42, 19, 53, 52, 17, -43. Each
+    // pair below is on the same side of a crest (less than 50 degrees apart, e.g.
+    // columns 3 and 4 both descend), so the shade at shared vertices must match.
+    const { faces, at, cell } = waveSheet();
+    const out = renderFaces(tagged(faces));
+    const fill = (k: number) => {
+      const f = out.find((o) => o.start === k);
+      expect(f).toBeDefined();
+      return f!;
+    };
+    for (const i of [0, 2, 3, 6, 7])
+      for (let j = 0; j < 10; j++) {
+        const left = cell(i, j)[0]; // corners (i,j) (i+1,j) (i+1,j+1)
+        const right = cell(i + 1, j)[1]; // corners (i+1,j) (i+2,j+1) (i+1,j+1)
+        for (const v of [at(i + 1, j), at(i + 1, j + 1)])
+          close(shadeAt(fill(left), faces[left], v), shadeAt(fill(right), faces[right], v), 2);
+      }
+  });
+
+  test("ext cube faces are flat", () => {
+    const r = rng(7);
+    const v = (x: number, y: number, z: number): Vec3 => ({ x: 100 * x, y: 100 * y, z: 100 * z });
+    const quads: Vec3[][] = [
+      [v(-1, -1, -1), v(1, -1, -1), v(1, 1, -1), v(-1, 1, -1)], // -z, toward the viewer
+      [v(-1, -1, 1), v(1, -1, 1), v(1, 1, 1), v(-1, 1, 1)],
+      [v(-1, -1, -1), v(-1, 1, -1), v(-1, 1, 1), v(-1, -1, 1)],
+      [v(1, -1, -1), v(1, 1, -1), v(1, 1, 1), v(1, -1, 1)],
+      [v(-1, -1, -1), v(1, -1, -1), v(1, -1, 1), v(-1, -1, 1)],
+      [v(-1, 1, -1), v(1, 1, -1), v(1, 1, 1), v(-1, 1, 1)],
+    ];
+    const faces: Face[] = [];
+    for (const [a, b, c, d] of quads) {
+      faces.push(tri(a, b, c, r() < 0.5));
+      faces.push(tri(a, c, d, r() < 0.5));
     }
+    const out = renderFaces(tagged(faces));
+    expect(out.length).toBeGreaterThanOrEqual(2);
+    expect(out.length).toBeLessThanOrEqual(6);
+    for (const k of [0, 1]) {
+      const f = out.find((o) => o.start === k)!;
+      expect(f).toBeDefined();
+      const s = [f.shade(1, 0, 0), f.shade(0, 1, 0), f.shade(0, 0, 1)];
+      close(s[0], s[1], 3);
+      close(s[0], s[2], 3);
+    }
+  });
+
+  test("ext sphere stays smooth", () => {
+    const faces = sphere(matte);
+    const out = renderFaces(tagged(faces));
+    // Row 6, column 20: faces [a,b,c] and [a,c,d] share the edge a-c.
+    const k = 2 * (6 * 24 + 20);
+    const p = out.find((o) => o.start === k)!;
+    const q = out.find((o) => o.start === k + 1)!;
+    expect(p).toBeDefined();
+    expect(q).toBeDefined();
+    for (const vtx of [faces[k].corners[0], faces[k].corners[2]])
+      close(shadeAt(p, faces[k], vtx), shadeAt(q, faces[k + 1], vtx), 2);
   });
 
   test("ext rasterize clamps to bounds", () => {
@@ -490,7 +606,10 @@ describe("ext demo", () => {
       expect(count("gradient")).toBe(2);
       expect(count("colored")).toBe(2);
       const fills = renderDrawing(r.paths).filter((o) => o.kind === "fill");
-      expect(fills.length).toBeGreaterThanOrEqual(200);
+      // 2 gradients plus the sphere's front faces (192 of its 528 non-degenerate
+      // faces face the perspective eye; back faces of a closed mesh are culled).
+      expect(fills.length).toBeGreaterThanOrEqual(150);
+      expect(fills.length).toBeLessThan(2 + 576 * 0.6);
     }
   });
 });

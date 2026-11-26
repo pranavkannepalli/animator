@@ -2,9 +2,10 @@
 // the full curve of every path once (whenever the code or `shapeSlider` changes) and
 // App pushes it here via `setDrawing`. A single requestAnimationFrame loop owns the
 // clock and, each frame, reveals a growing prefix of the precomputed points straight
-// to the 2D context. So per frame there is no geometry work and no re-rendering —
-// just canvas strokes — which is what lets many paths animate at high frames per
-// second.
+// to the 2D context. So per frame there is no geometry work for strokes and no
+// re-rendering — just canvas strokes — which is what lets many paths animate at
+// high frames per second. Fills' sprites are rasterized lazily, once each, when
+// their time comes, within a per-frame time budget.
 
 import { takeWithinBudget } from "./budget";
 import { rasterizeTriangle } from "./raster";

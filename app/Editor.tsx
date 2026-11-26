@@ -134,7 +134,7 @@ const THREE_D: ReadonlyArray<RefEntry> = [
   ],
   [
     "Face(a: Vec3, b: Vec3, c: Vec3, material)",
-    "a triangle, lit and shaded smoothly; faces turned away from the viewer are hidden",
+    "a triangle, lit and shaded smoothly; on closed shapes, faces turned away from the viewer are hidden. Faces with a corner behind the camera (z ≤ −1500) are skipped",
   ],
 ];
 

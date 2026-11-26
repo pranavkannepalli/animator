@@ -1,5 +1,6 @@
-// 3D projection, welded vertex normals, culling and the four materials. Faces
-// become RenderFills whose shade() lights each pixel from interpolated normals.
+// 3D projection, winding-independent corner normals, culling and the four
+// materials. Faces become RenderFills whose shade() lights each pixel from
+// interpolated normals.
 
 import type { Point, Vec3, Face, Material } from "./shape";
 import type { RenderFill } from "./render";
@@ -26,77 +27,140 @@ export function project(
   return { point: { x: v.x * s, y: v.y * s }, depth: v.z };
 }
 
-const key = (v: Vec3) => `${v.x},${v.y},${v.z}`;
+/** How the faces of a mesh are lit: one oriented normal per face corner. */
+export interface FaceNormals {
+  /** Unit normals at the face's three corners, in the order of its corners. */
+  readonly normals: readonly [Vec3, Vec3, Vec3];
+  /** The face's own oriented unit normal. */
+  readonly normal: Vec3;
+  /** True if the face belongs to a closed surface (every edge shared by two faces). */
+  readonly closed: boolean;
+}
+
+/** Corner normals of faces within this angle of each other are averaged. */
+const CREASE_COS = Math.cos((50 * Math.PI) / 180);
 
 /**
- * Smooth normals welded by position: each face's area-weighted normal is added
- * to its three corners' keys. Faces that share a corner position form a connected
- * component, and each component's normals are oriented away from that component's
- * centroid, so triangle winding in the user's code does not matter. Flat faces,
- * whose orientation is ambiguous, face the eye instead.
+ * Per-corner normals that ignore the winding of the user's triangles.
+ *
+ * 1. Corners are welded by position, and faces are joined into components
+ *    across edges shared by exactly two faces. A breadth-first walk flips each
+ *    neighbour so that the two faces traverse their shared edge in opposite
+ *    directions, giving every component a consistent winding.
+ * 2. Each component then picks its overall side once: outward (positive signed
+ *    volume) for a closed surface, otherwise the side that the area-weighted
+ *    majority of its faces show to the eye.
+ * 3. A corner's normal is the area-weighted average of the oriented normals of
+ *    faces at that welded vertex that lie within 50° of this face, so curved
+ *    surfaces are smooth and sharp edges (like a cube's) stay sharp.
+ *
+ * Zero-area faces get null.
  */
-export function vertexNormals(faces: readonly Face[]): Map<string, Vec3> {
-  // Connected components over welded corner keys (union-find on faces).
-  const parent = faces.map((_, i) => i);
-  const find = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]];
-      i = parent[i];
-    }
-    return i;
+export function vertexNormals(faces: readonly Face[]): (FaceNormals | null)[] {
+  const ids = new Map<string, number>();
+  const weld = (v: Vec3) => {
+    const k = `${v.x},${v.y},${v.z}`;
+    let id = ids.get(k);
+    if (id === undefined) ids.set(k, (id = ids.size));
+    return id;
   };
-  const owner = new Map<string, number>();
-  faces.forEach((f, i) => {
-    for (const p of f.corners) {
-      const k = key(p);
-      const o = owner.get(k);
-      if (o === undefined) owner.set(k, i);
-      else parent[find(i)] = find(o);
-    }
-  });
-  const cent = new Map<number, [number, number, number, number]>();
-  faces.forEach((f, i) => {
-    const r = find(i);
-    const c = cent.get(r) ?? [0, 0, 0, 0];
-    for (const p of f.corners) {
-      c[0] += p.x; c[1] += p.y; c[2] += p.z; c[3]++;
-    }
-    cent.set(r, c);
-  });
-  const sums = new Map<string, [number, number, number]>();
-  faces.forEach((f, i) => {
+  const n = faces.length;
+  const vid: [number, number, number][] = [];
+  const cross: (Vec3 | null)[] = []; // unoriented (b - a) x (c - a)
+  for (const f of faces) {
     const [a, b, c] = f.corners;
+    vid.push([weld(a), weld(b), weld(c)]);
     const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
     const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz);
-    if (len === 0) return;
-    const fx = (a.x + b.x + c.x) / 3;
-    const fy = (a.y + b.y + c.y) / 3;
-    const fz = (a.z + b.z + c.z) / 3;
-    const cc = cent.get(find(i))!;
-    const mx = fx - cc[0] / cc[3];
-    const my = fy - cc[1] / cc[3];
-    const mz = fz - cc[2] / cc[3];
-    let side = (nx * mx + ny * my + nz * mz) / len; // signed distance outward
-    // Flat or centred faces have no meaningful outside: face the eye instead.
-    if (Math.abs(side) < 1e-6 * Math.sqrt(len)) {
-      side = (nx * (EYE.x - fx) + ny * (EYE.y - fy) + nz * (EYE.z - fz)) / len;
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    cross.push(x === 0 && y === 0 && z === 0 ? null : { x, y, z });
+  }
+  // Edges by welded endpoints; each use records the face and its direction.
+  const edges = new Map<string, { face: number; dir: number }[]>();
+  const faceEdges: string[][] = [];
+  for (let f = 0; f < n; f++) {
+    faceEdges.push([]);
+    if (!cross[f]) continue;
+    const t = vid[f];
+    for (let e = 0; e < 3; e++) {
+      const u = t[e], v = t[(e + 1) % 3];
+      const k = u < v ? `${u},${v}` : `${v},${u}`;
+      const uses = edges.get(k);
+      const use = { face: f, dir: u < v ? 1 : -1 };
+      if (uses) uses.push(use);
+      else edges.set(k, [use]);
+      faceEdges[f].push(k);
     }
-    // Flip if it points toward the centroid (or away from the eye).
-    if (side < 0) { nx = -nx; ny = -ny; nz = -nz; }
-    for (const p of f.corners) {
-      const k = key(p);
-      const s = sums.get(k);
-      if (s) { s[0] += nx; s[1] += ny; s[2] += nz; }
-      else sums.set(k, [nx, ny, nz]);
+  }
+  // Consistent winding per component, then one sign per component.
+  const flip = new Array<number>(n).fill(0); // 0 = unvisited, else +1 / -1
+  const closed = new Array<boolean>(n).fill(false);
+  for (let seed = 0; seed < n; seed++) {
+    if (!cross[seed] || flip[seed]) continue;
+    flip[seed] = 1;
+    const comp = [seed];
+    let isClosed = true;
+    for (let q = 0; q < comp.length; q++) {
+      const f = comp[q];
+      for (const k of faceEdges[f]) {
+        const uses = edges.get(k)!;
+        if (uses.length !== 2) {
+          isClosed = false;
+          continue; // boundary or non-manifold: does not propagate
+        }
+        const mine = uses[0].face === f ? uses[0] : uses[1];
+        const other = uses[0].face === f ? uses[1] : uses[0];
+        if (other.face === f || flip[other.face]) continue;
+        // Opposite effective directions: other.dir * flip[g] = -mine.dir * flip[f].
+        flip[other.face] = -mine.dir * flip[f] * other.dir;
+        comp.push(other.face);
+      }
     }
+    let score = 0;
+    for (const f of comp) {
+      const c = cross[f]!, s = flip[f];
+      const [a, b, d] = faces[f].corners;
+      if (isClosed) {
+        // Six times the signed volume of the tetrahedron (origin, a, b, d).
+        score += s * (a.x * (b.y * d.z - b.z * d.y) + a.y * (b.z * d.x - b.x * d.z) + a.z * (b.x * d.y - b.y * d.x));
+      } else {
+        const cx = (a.x + b.x + d.x) / 3, cy = (a.y + b.y + d.y) / 3, cz = (a.z + b.z + d.z) / 3;
+        const toEye = c.x * (EYE.x - cx) + c.y * (EYE.y - cy) + c.z * (EYE.z - cz);
+        score += s * Math.sign(toEye) * Math.hypot(c.x, c.y, c.z);
+      }
+    }
+    const sign = score < 0 ? -1 : 1;
+    for (const f of comp) {
+      flip[f] *= sign;
+      closed[f] = isClosed;
+    }
+  }
+  // Oriented area-weighted normals, then crease-limited corner averages.
+  const oriented: (Vec3 | null)[] = cross.map((c, f) =>
+    c ? { x: c.x * flip[f], y: c.y * flip[f], z: c.z * flip[f] } : null,
+  );
+  const unit = oriented.map((c) => (c ? normalize(c.x, c.y, c.z) : null));
+  const around: number[][] = Array.from({ length: ids.size }, () => []);
+  for (let f = 0; f < n; f++) {
+    if (!cross[f]) continue;
+    for (const v of new Set(vid[f])) around[v].push(f);
+  }
+  return faces.map((_, f) => {
+    const nf = unit[f];
+    if (!nf) return null;
+    const corner = (v: number): Vec3 => {
+      let x = 0, y = 0, z = 0;
+      for (const g of around[v]) {
+        const ng = unit[g]!;
+        if (nf.x * ng.x + nf.y * ng.y + nf.z * ng.z < CREASE_COS) continue;
+        const w = oriented[g]!;
+        x += w.x; y += w.y; z += w.z;
+      }
+      return normalize(x, y, z);
+    };
+    const [i, j, k] = vid[f];
+    return { normals: [corner(i), corner(j), corner(k)], normal: nf, closed: closed[f] };
   });
-  const out = new Map<string, Vec3>();
-  for (const [k, s] of sums) out.set(k, normalize(s[0], s[1], s[2]));
-  return out;
 }
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -177,22 +241,26 @@ export function renderFaces(
 ): RenderFill[] {
   const normals = vertexNormals(faces.map((f) => f.face));
   const result: RenderFill[] = [];
-  for (const { face, start, end } of faces) {
+  faces.forEach(({ face, start, end }, f) => {
+    const info = normals[f];
+    if (!info) return; // zero area
     const [a, b, c] = face.corners;
     const pa = project(a), pb = project(b), pc = project(c);
-    if (!pa || !pb || !pc) continue;
-    const pos = face.corners;
-    const nrm = pos.map((p) => normals.get(key(p)) ?? normalize(0, 0, -1));
-    const eyeDir = pos.map((p) =>
-      normalize(EYE.x - p.x, EYE.y - p.y, EYE.z - p.z),
-    );
-    let facing = false;
-    for (let i = 0; i < 3; i++) {
-      const n = nrm[i], e = eyeDir[i];
-      if (n.x * e.x + n.y * e.y + n.z * e.z >= 0) facing = true;
-    }
-    if (!facing) continue;
-    const [n0, n1, n2] = nrm;
+    if (!pa || !pb || !pc) return;
+    const fn = info.normal;
+    const facing =
+      fn.x * (EYE.x - (a.x + b.x + c.x) / 3) +
+        fn.y * (EYE.y - (a.y + b.y + c.y) / 3) +
+        fn.z * (EYE.z - (a.z + b.z + c.z) / 3) >= 0;
+    // Closed surfaces hide their back faces; open ones are two-sided, so a face
+    // seen from behind is lit as its other side.
+    if (!facing && info.closed) return;
+    const flipSide = facing ? 1 : -1;
+    const [n0, n1, n2] = info.normals.map((v) => ({
+      x: v.x * flipSide,
+      y: v.y * flipSide,
+      z: v.z * flipSide,
+    }));
     const material = face.material;
     const nScratch = { x: 0, y: 0, z: 0 };
     const eScratch = { x: 0, y: 0, z: 0 };
@@ -217,6 +285,6 @@ export function renderFaces(
       start,
       end,
     });
-  }
+  });
   return result.sort((p, q) => q.depth - p.depth);
 }

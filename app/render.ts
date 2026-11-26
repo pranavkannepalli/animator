@@ -1,5 +1,6 @@
-// Convert each shape into a list of points called a RenderPath, and provide the
-// functions that control the canvas.
+// Convert each shape into RenderItems: strokes (lines, curves and colored
+// shapes as lists of points) and fills (triangles shaded per pixel, from
+// gradients and 3D faces). Also re-exports the functions that control the canvas.
 
 import { sampleBezier } from "./curves";
 import { Bezier, Face, Line, Path, Point } from "./shape";
@@ -87,7 +88,8 @@ export function renderPath(path: Path, color: string): RenderItem {
       ...timing,
     };
   }
-  // Faces (Task 5) render as nothing for now.
+  // Faces are not converted here: renderDrawing collects them and hands them
+  // to renderFaces as one depth-sorted group.
   return {
     kind: "stroke",
     points: [],
