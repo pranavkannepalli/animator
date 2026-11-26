@@ -30,8 +30,10 @@ const key = (v: Vec3) => `${v.x},${v.y},${v.z}`;
 
 /**
  * Smooth normals welded by position: each face's area-weighted normal is added
- * to its three corners' keys. Normals are oriented away from the centroid of all
- * corners, so triangle winding in the user's code does not matter.
+ * to its three corners' keys. Faces that share a corner position form a connected
+ * component, and each component's normals are oriented away from that component's
+ * centroid, so triangle winding in the user's code does not matter. Flat faces,
+ * whose orientation is ambiguous, face the eye instead.
  */
 export function vertexNormals(faces: readonly Face[]): Map<string, Vec3> {
   // Connected components over welded corner keys (union-find on faces).

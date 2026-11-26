@@ -101,6 +101,58 @@ const FUNCTIONS: ReadonlyArray<RefEntry> = [
     "Path(shape, start: Int, end: Int, thickness: Int)",
     "draws a shape between times `start` and `end`, in 1/10 s (end <= start draws it instantly)",
   ],
+  [
+    "sin(degrees: Int, scale: Int) -> Int",
+    "`scale` times the sine of `degrees`, rounded to an Int",
+  ],
+  [
+    "cos(degrees: Int, scale: Int) -> Int",
+    "`scale` times the cosine of `degrees`, rounded to an Int",
+  ],
+];
+
+// Colors, curves and gradient fills, drawn with Path like a Line.
+const COLOR_AND_CURVES: ReadonlyArray<RefEntry> = [
+  ["Rgb(r: Int, g: Int, b: Int)", "a color; each channel runs from 0 to 255"],
+  ["Colored(shape, color: Rgb)", "a Line or Bezier drawn in `color`"],
+  [
+    "Bezier(p0: Point, p1: Point, p2: Point, p3: Point)",
+    "a smooth curve from `p0` to `p3`, pulled toward `p1` and `p2`",
+  ],
+  [
+    "GradientTriangle(a: Point, b: Point, c: Point, ca: Rgb, cb: Rgb, cc: Rgb)",
+    "a filled triangle whose color blends from `ca` at `a` to `cb` at `b` and `cc` at `c`",
+  ],
+];
+
+// 3D shapes: a Vec3 is a point in space, and a Face is a triangle of them with a
+// material. Faces are drawn with the lighting of their material.
+const THREE_D: ReadonlyArray<RefEntry> = [
+  [
+    "Vec3(x: Int, y: Int, z: Int)",
+    "a point in 3D: x runs right, y runs down, and z grows away from the viewer",
+  ],
+  [
+    "Face(a: Vec3, b: Vec3, c: Vec3, material)",
+    "a triangle, lit and shaded smoothly; faces turned away from the viewer are hidden",
+  ],
+];
+
+// The surfaces a Face can be made of.
+const MATERIALS: ReadonlyArray<RefEntry> = [
+  ["Matte(color: Rgb)", "a dull surface that scatters light evenly"],
+  [
+    "Glossy(color: Rgb, shininess: Int)",
+    "a surface with a shiny highlight; `shininess` is at least 1, and larger means a tighter highlight",
+  ],
+  [
+    "Metal(color: Rgb)",
+    "a reflective surface that mirrors its surroundings, tinted by `color`",
+  ],
+  [
+    "Toon(color: Rgb, bands: Int)",
+    "flat bands of light and shade; `bands` is at least 2",
+  ],
 ];
 
 // The gleam/list functions the language supports, under their real names. A
@@ -128,6 +180,9 @@ function ReferencePanel() {
         <RefGroup title="Inputs" entries={INPUTS} />
         <RefGroup title="Functions" entries={FUNCTIONS} />
         <RefGroup title="Lists" entries={LIST_FUNCTIONS} />
+        <RefGroup title="Color and curves" entries={COLOR_AND_CURVES} />
+        <RefGroup title="3D" entries={THREE_D} />
+        <RefGroup title="Materials" entries={MATERIALS} />
       </div>
     </details>
   );

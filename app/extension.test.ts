@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
+import App from "./App";
 import { runSource } from "./interpreter";
 import { sampleBezier } from "./curves";
 import { renderPath, renderDrawing } from "./render";
@@ -450,4 +453,17 @@ describe("ext 3d", () => {
     expect(s.width).toBeLessThanOrEqual(50);
     expect(s.height).toBeLessThanOrEqual(50);
   });
+});
+
+test("ext reference lists new built-ins", () => {
+  const page = renderToStaticMarkup(createElement(App));
+  for (const sig of [
+    "Bezier(",
+    "GradientTriangle(",
+    "Face(",
+    "Metal(",
+    "sin(",
+  ]) {
+    expect(page, `The built-in reference should list ${sig}`).toContain(sig);
+  }
 });
