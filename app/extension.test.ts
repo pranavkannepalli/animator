@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
@@ -474,5 +475,22 @@ describe("ext sprite budget", () => {
     expect(takeWithinBudget([3, 3, 3, 3], (c) => c, 8)).toBe(3);
     expect(takeWithinBudget([20], (c) => c, 8)).toBe(1);
     expect(takeWithinBudget([], (c: number) => c, 8)).toBe(0);
+  });
+});
+
+describe("ext demo", () => {
+  test("ext demo sphere evaluates", () => {
+    const src = readFileSync(new URL("../demo/sphere.gleam", import.meta.url), "utf8");
+    for (const slider of [0, 100]) {
+      const r = runSource(slider, src);
+      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+      if (!r.ok) continue;
+      const count = (k: string) => r.paths.filter((p) => p.shape.kind === k).length;
+      expect(count("face")).toBe(576);
+      expect(count("gradient")).toBe(2);
+      expect(count("colored")).toBe(2);
+      const fills = renderDrawing(r.paths).filter((o) => o.kind === "fill");
+      expect(fills.length).toBeGreaterThanOrEqual(200);
+    }
   });
 });
