@@ -412,6 +412,34 @@ describe("ext 3d", () => {
     expect(out.slice(1, -1).every((o) => o.kind === "fill")).toBe(true);
   });
 
+  test("ext single triangle visible in either winding", () => {
+    const p: Vec3[] = [{ x: 0, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }, { x: 0, y: 100, z: 0 }];
+    const mk = (c: Vec3[]): Face => ({ kind: "face", corners: c as [Vec3, Vec3, Vec3], material: matte });
+    const a = renderFaces([{ face: mk(p), start: 0, end: 1 }]);
+    const b = renderFaces([{ face: mk([p[2], p[1], p[0]]), start: 0, end: 1 }]);
+    expect(a.length).toBe(1);
+    expect(b.length).toBe(1);
+    expect(a[0].shade(1 / 3, 1 / 3, 1 / 3)).toEqual(b[0].shade(1 / 3, 1 / 3, 1 / 3));
+  });
+
+  test("ext separate objects keep outward normals", () => {
+    const oct = (cx: number): Face[] => {
+      const v = (x: number, y: number, z: number): Vec3 => ({ x: cx + x, y, z });
+      const ax = [v(100, 0, 0), v(-100, 0, 0)], ay = [v(0, 100, 0), v(0, -100, 0)], az = [v(0, 0, 100), v(0, 0, -100)];
+      const out: Face[] = [];
+      for (const x of ax) for (const y of ay) for (const z of az)
+        out.push({ kind: "face", corners: [x, y, z], material: matte });
+      return out;
+    };
+    const ns = vertexNormals([...oct(-300), ...oct(300)]);
+    expect(ns.size).toBe(12);
+    for (const [k, n] of ns) {
+      const [x, y, z] = k.split(",").map(Number);
+      const cx = x < 0 ? -300 : 300;
+      expect(dot(n, { x: x - cx, y, z })).toBeGreaterThan(0);
+    }
+  });
+
   test("ext rasterize clamps to bounds", () => {
     const s = rasterizeTriangle(
       [{ x: -1e5, y: -1e5 }, { x: 1e5, y: -1e5 }, { x: 0, y: 1e5 }],

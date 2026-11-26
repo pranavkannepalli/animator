@@ -34,32 +34,64 @@ const key = (v: Vec3) => `${v.x},${v.y},${v.z}`;
  * corners, so triangle winding in the user's code does not matter.
  */
 export function vertexNormals(faces: readonly Face[]): Map<string, Vec3> {
-  let cx = 0, cy = 0, cz = 0, n = 0;
-  for (const f of faces)
-    for (const c of f.corners) {
-      cx += c.x; cy += c.y; cz += c.z; n++;
+  // Connected components over welded corner keys (union-find on faces).
+  const parent = faces.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
     }
-  if (n > 0) { cx /= n; cy /= n; cz /= n; }
+    return i;
+  };
+  const owner = new Map<string, number>();
+  faces.forEach((f, i) => {
+    for (const p of f.corners) {
+      const k = key(p);
+      const o = owner.get(k);
+      if (o === undefined) owner.set(k, i);
+      else parent[find(i)] = find(o);
+    }
+  });
+  const cent = new Map<number, [number, number, number, number]>();
+  faces.forEach((f, i) => {
+    const r = find(i);
+    const c = cent.get(r) ?? [0, 0, 0, 0];
+    for (const p of f.corners) {
+      c[0] += p.x; c[1] += p.y; c[2] += p.z; c[3]++;
+    }
+    cent.set(r, c);
+  });
   const sums = new Map<string, [number, number, number]>();
-  for (const f of faces) {
+  faces.forEach((f, i) => {
     const [a, b, c] = f.corners;
     const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
     const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
     let nx = uy * vz - uz * vy;
     let ny = uz * vx - ux * vz;
     let nz = ux * vy - uy * vx;
-    const mx = (a.x + b.x + c.x) / 3 - cx;
-    const my = (a.y + b.y + c.y) / 3 - cy;
-    const mz = (a.z + b.z + c.z) / 3 - cz;
-    // Flip if it points toward the centroid.
-    if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const len = Math.hypot(nx, ny, nz);
+    if (len === 0) return;
+    const fx = (a.x + b.x + c.x) / 3;
+    const fy = (a.y + b.y + c.y) / 3;
+    const fz = (a.z + b.z + c.z) / 3;
+    const cc = cent.get(find(i))!;
+    const mx = fx - cc[0] / cc[3];
+    const my = fy - cc[1] / cc[3];
+    const mz = fz - cc[2] / cc[3];
+    let side = (nx * mx + ny * my + nz * mz) / len; // signed distance outward
+    // Flat or centred faces have no meaningful outside: face the eye instead.
+    if (Math.abs(side) < 1e-6 * Math.sqrt(len)) {
+      side = (nx * (EYE.x - fx) + ny * (EYE.y - fy) + nz * (EYE.z - fz)) / len;
+    }
+    // Flip if it points toward the centroid (or away from the eye).
+    if (side < 0) { nx = -nx; ny = -ny; nz = -nz; }
     for (const p of f.corners) {
       const k = key(p);
       const s = sums.get(k);
       if (s) { s[0] += nx; s[1] += ny; s[2] += nz; }
       else sums.set(k, [nx, ny, nz]);
     }
-  }
+  });
   const out = new Map<string, Vec3>();
   for (const [k, s] of sums) out.set(k, normalize(s[0], s[1], s[2]));
   return out;
