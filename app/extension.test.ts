@@ -3,6 +3,15 @@ import { runSource } from "./interpreter";
 import { sampleBezier } from "./curves";
 import { renderPath, renderDrawing } from "./render";
 import { rasterizeTriangle } from "./raster";
+import {
+  CAMERA_DISTANCE,
+  LIGHT,
+  project,
+  renderFaces,
+  shadeMaterial,
+  vertexNormals,
+} from "./three";
+import type { Face, Material, Vec3 } from "./shape";
 
 function draw(body: string) {
   return runSource(50, `fn draw(s: Int) -> List(Path) {\n${body}\n}\n`);
@@ -248,5 +257,169 @@ describe("ext rasterizer", () => {
     expect(out.depth).toBe(0);
     expect(out.shade(0.5, 0.5, 0)).toEqual([127.5, 127.5, 0]);
     expect(renderDrawing([{ shape: g, start: 0, end: 1, thickness: 1 }])[0].kind).toBe("fill");
+  });
+});
+
+describe("ext 3d", () => {
+  const white = { r: 255, g: 255, b: 255 };
+  const gold = { r: 255, g: 200, b: 60 };
+  const norm = (v: Vec3): Vec3 => {
+    const l = Math.hypot(v.x, v.y, v.z);
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
+  const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const toEye: Vec3 = { x: 0, y: 0, z: -1 };
+  const lum = (c: readonly number[]) => (c[0] + c[1] + c[2]) / 3;
+  const matte: Material = { kind: "matte", color: white };
+
+  function sphere(mat: Material, rows = 12, cols = 24, r = 300): Face[] {
+    const pt = (i: number, j: number): Vec3 => {
+      const th = (Math.PI * i) / rows;
+      const ph = (2 * Math.PI * j) / cols;
+      return {
+        x: Math.round(r * Math.sin(th) * Math.cos(ph)),
+        y: Math.round(-r * Math.cos(th)),
+        z: Math.round(r * Math.sin(th) * Math.sin(ph)),
+      };
+    };
+    const out: Face[] = [];
+    for (let i = 0; i < rows; i++)
+      for (let j = 0; j < cols; j++) {
+        const a = pt(i, j), b = pt(i, j + 1), c = pt(i + 1, j + 1), d = pt(i + 1, j);
+        out.push({ kind: "face", corners: [a, b, c], material: mat });
+        out.push({ kind: "face", corners: [a, c, d], material: mat });
+      }
+    return out;
+  }
+
+  test("ext project center and perspective", () => {
+    expect(CAMERA_DISTANCE).toBe(1500);
+    const c = project({ x: 0, y: 0, z: 0 })!;
+    expect(c.point.x).toBeCloseTo(0);
+    expect(c.point.y).toBeCloseTo(0);
+    const near = project({ x: 100, y: 0, z: 0 })!;
+    const far = project({ x: 100, y: 0, z: 1500 })!;
+    expect(far.point.x).toBeCloseTo(near.point.x / 2);
+    expect(far.depth).toBe(1500);
+    expect(project({ x: 0, y: 0, z: -1500 })).toBeNull();
+  });
+
+  test("ext faces behind the camera are dropped", () => {
+    const f: Face = {
+      kind: "face",
+      corners: [{ x: 0, y: 0, z: -1600 }, { x: 100, y: 0, z: 0 }, { x: 0, y: 100, z: 0 }],
+      material: matte,
+    };
+    expect(renderFaces([{ face: f, start: 0, end: 1 }])).toEqual([]);
+  });
+
+  test("ext normals ignore winding", () => {
+    const v = [
+      { x: 100, y: 0, z: 0 }, { x: -100, y: 0, z: 0 },
+      { x: 0, y: 100, z: 0 }, { x: 0, y: -100, z: 0 },
+      { x: 0, y: 0, z: 100 }, { x: 0, y: 0, z: -100 },
+    ];
+    const tris: [number, number, number][] = [];
+    for (const sx of [0, 1]) for (const sy of [2, 3]) for (const sz of [4, 5]) tris.push([sx, sy, sz]);
+    const mk = (flip: boolean): Face[] =>
+      tris.map((t, i) => {
+        const c = t.map((k) => v[k]) as [Vec3, Vec3, Vec3];
+        if (flip && i === 3) c.reverse();
+        return { kind: "face", corners: c, material: matte };
+      });
+    const a = vertexNormals(mk(false));
+    const b = vertexNormals(mk(true));
+    expect(a.size).toBe(6);
+    for (const [k, n] of a) {
+      const m = b.get(k)!;
+      expect(m.x).toBeCloseTo(n.x);
+      expect(m.y).toBeCloseTo(n.y);
+      expect(m.z).toBeCloseTo(n.z);
+      const [x, y, z] = k.split(",").map(Number);
+      expect(dot(n, norm({ x, y, z }))).toBeGreaterThan(0.99);
+    }
+  });
+
+  test("ext matte lit vs unlit", () => {
+    const lit = shadeMaterial(matte, LIGHT, toEye);
+    const unlit = shadeMaterial(matte, { x: -LIGHT.x, y: -LIGHT.y, z: -LIGHT.z }, toEye);
+    expect(lum(lit)).toBeGreaterThan(lum(unlit));
+    for (const c of unlit) expect(c).toBeCloseTo(0.15 * 255, 0);
+  });
+
+  test("ext glossy highlight", () => {
+    const h = norm({ x: LIGHT.x + toEye.x, y: LIGHT.y + toEye.y, z: LIGHT.z + toEye.z });
+    const g = shadeMaterial({ kind: "glossy", color: { r: 80, g: 80, b: 80 }, shininess: 20 }, h, toEye);
+    const m = shadeMaterial({ kind: "matte", color: { r: 80, g: 80, b: 80 } }, h, toEye);
+    for (let i = 0; i < 3; i++) expect(g[i] - m[i]).toBeGreaterThan(100);
+  });
+
+  test("ext metal is not matte", () => {
+    // Normals perpendicular to LIGHT (equal n.L = 0), one facing up, one down,
+    // both facing the eye.
+    const n1 = norm({ x: 0.7, y: -0.3, z: -0.18 });
+    const n2 = norm({ x: 0, y: 0.6, z: -0.8 });
+    const target = 0;
+    expect(dot(n2, LIGHT)).toBeCloseTo(target, 1);
+    expect(n1.y).toBeLessThan(0);
+    expect(n2.y).toBeGreaterThan(0);
+    const e: Vec3 = { x: 0, y: 0, z: -1 };
+    const metal: Material = { kind: "metal", color: gold };
+    const mattes = { kind: "matte" as const, color: gold };
+    expect(Math.abs(lum(shadeMaterial(metal, n1, e)) - lum(shadeMaterial(metal, n2, e)))).toBeGreaterThan(40);
+    expect(Math.abs(lum(shadeMaterial(mattes, n1, e)) - lum(shadeMaterial(mattes, n2, e)))).toBeLessThan(1);
+  });
+
+  test("ext toon bands", () => {
+    const bands = 3;
+    const seen = new Set<string>();
+    for (let i = 0; i <= 100; i++) {
+      const t = (Math.PI * i) / 100;
+      // sweep from lit (along LIGHT) to unlit, staying facing the eye mostly
+      const n = norm({
+        x: LIGHT.x * Math.cos(t) + 0.0,
+        y: LIGHT.y * Math.cos(t) - Math.sin(t) * 0.3,
+        z: LIGHT.z * Math.cos(t) + Math.sin(t) * 0.0 - 0.01,
+      });
+      seen.add(shadeMaterial({ kind: "toon", color: gold, bands }, n, toEye).join(","));
+    }
+    expect(seen.size).toBeLessThanOrEqual(bands + 1);
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  test("ext sphere back faces culled", () => {
+    const faces = sphere(matte);
+    const out = renderFaces(faces.map((face) => ({ face, start: 0, end: 1 })));
+    expect(out.length).toBeLessThan(faces.length * 0.6);
+    expect(out.length).toBeGreaterThan(0);
+    for (let i = 1; i < out.length; i++) expect(out[i].depth).toBeLessThanOrEqual(out[i - 1].depth);
+    expect(out.every((o) => o.layer === "3d")).toBe(true);
+    const px = out[0].shade(1 / 3, 1 / 3, 1 / 3);
+    expect(px.every((c) => Number.isFinite(c) && c >= 0 && c <= 255)).toBe(true);
+  });
+
+  test("ext renderDrawing places 3d group at first face", () => {
+    const fs = sphere(matte, 4, 8).slice(0, 6);
+    const line = { kind: "line" as const, start: { x: 0, y: 0 }, end: { x: 5, y: 5 } };
+    const paths = [
+      { shape: line, start: 0, end: 1, thickness: 1 },
+      ...fs.map((f) => ({ shape: f, start: 0, end: 1, thickness: 1 })),
+      { shape: line, start: 0, end: 1, thickness: 1 },
+    ];
+    const out = renderDrawing(paths);
+    expect(out[0].kind).toBe("stroke");
+    expect(out[out.length - 1].kind).toBe("stroke");
+    expect(out.slice(1, -1).every((o) => o.kind === "fill")).toBe(true);
+  });
+
+  test("ext rasterize clamps to bounds", () => {
+    const s = rasterizeTriangle(
+      [{ x: -1e5, y: -1e5 }, { x: 1e5, y: -1e5 }, { x: 0, y: 1e5 }],
+      () => [1, 2, 3],
+      0.75,
+      { width: 50, height: 50 },
+    )!;
+    expect(s.width).toBeLessThanOrEqual(50);
+    expect(s.height).toBeLessThanOrEqual(50);
   });
 });

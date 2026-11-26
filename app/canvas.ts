@@ -244,7 +244,7 @@ function buildSprite(f: CanvasFill, w: number, h: number) {
     x: (q.x * w) / 1000 + w / 2,
     y: (q.y * h) / 1000 + h / 2,
   })) as [Point, Point, Point];
-  const s = rasterizeTriangle(dev, f.fill.shade);
+  const s = rasterizeTriangle(dev, f.fill.shade, 0.75, { width: w, height: h });
   f.sprite = null;
   if (!s) return;
   const off = document.createElement("canvas");

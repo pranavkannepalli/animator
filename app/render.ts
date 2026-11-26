@@ -2,7 +2,8 @@
 // functions that control the canvas.
 
 import { sampleBezier } from "./curves";
-import { Bezier, Line, Path, Point } from "./shape";
+import { Bezier, Face, Line, Path, Point } from "./shape";
+import { renderFaces } from "./three";
 
 export { resetClock, setDrawing, setSpeed } from "./canvas";
 
@@ -98,10 +99,16 @@ export function renderPath(path: Path, color: string): RenderItem {
 
 export function renderDrawing(paths: readonly Path[]): RenderItem[] {
   const items: RenderItem[] = [];
+  const faces: { face: Face; start: number; end: number }[] = [];
+  let slot = -1; // where the first face path sat among the other items
   paths.forEach((p, i) => {
-    // Faces are added by the 3D renderer later.
-    if (p.shape.kind === "face") return;
+    if (p.shape.kind === "face") {
+      if (slot < 0) slot = items.length;
+      faces.push({ face: p.shape, start: p.start, end: p.end });
+      return;
+    }
     items.push(renderPath(p, pathColor(i)));
   });
+  if (slot >= 0) items.splice(slot, 0, ...renderFaces(faces));
   return items;
 }

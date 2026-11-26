@@ -24,6 +24,7 @@ export function rasterizeTriangle(
   corners: readonly [Point, Point, Point],
   shade: RenderFill["shade"],
   dilate = 0.75,
+  bounds?: { readonly width: number; readonly height: number },
 ): Sprite | null {
   const [a, b, c] = corners;
   if (!corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
@@ -35,10 +36,17 @@ export function rasterizeTriangle(
   if (!(area >= 0.5)) return null;
 
   const grow = Math.ceil(dilate);
-  const x0 = Math.floor(Math.min(a.x, b.x, c.x)) - grow;
-  const y0 = Math.floor(Math.min(a.y, b.y, c.y)) - grow;
-  const x1 = Math.ceil(Math.max(a.x, b.x, c.x)) + grow;
-  const y1 = Math.ceil(Math.max(a.y, b.y, c.y)) + grow;
+  let x0 = Math.floor(Math.min(a.x, b.x, c.x)) - grow;
+  let y0 = Math.floor(Math.min(a.y, b.y, c.y)) - grow;
+  let x1 = Math.ceil(Math.max(a.x, b.x, c.x)) + grow;
+  let y1 = Math.ceil(Math.max(a.y, b.y, c.y)) + grow;
+  if (bounds) {
+    x0 = Math.max(x0, 0);
+    y0 = Math.max(y0, 0);
+    x1 = Math.min(x1, Math.ceil(bounds.width));
+    y1 = Math.min(y1, Math.ceil(bounds.height));
+    if (x1 <= x0 || y1 <= y0) return null;
+  }
   const width = x1 - x0;
   const height = y1 - y0;
   const data = new Uint8ClampedArray(width * height * 4);
