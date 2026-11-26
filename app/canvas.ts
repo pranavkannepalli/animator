@@ -6,6 +6,7 @@
 // just canvas strokes — which is what lets many paths animate at high frames per
 // second.
 
+import { takeWithinBudget } from "./budget";
 import { rasterizeTriangle } from "./raster";
 import type { RenderFill, RenderPath } from "./render";
 import type { Point } from "./shape";
@@ -29,6 +30,7 @@ interface CanvasFill {
   sprite?: HTMLCanvasElement | null;
   spriteX: number;
   spriteY: number;
+  flat?: string; // cached placeholder color while the sprite is not built yet
 }
 
 type CanvasItem = CanvasPath | CanvasFill;
@@ -46,6 +48,9 @@ let running = false;
 let framesWithoutCanvas = 0;
 
 const TENTHS_PER_SECOND = 10;
+// Milliseconds per frame to spend rasterizing sprites; fills still waiting draw as
+// flat polygons and refine over the following frames.
+const SPRITE_BUDGET_MS = 8;
 // How many frames (about 10 seconds' worth) to wait for the canvas to appear
 // before reporting that it hasn't.
 const MAX_FRAMES_WITHOUT_CANVAS = 600;
@@ -182,6 +187,19 @@ function render() {
   ctx.setTransform(w / 1000, 0, 0, h / 1000, w / 2, h / 2);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  const pending = drawing.paths.filter(
+    (p): p is CanvasFill =>
+      p.kind === "fill" && p.sprite === undefined && clock >= p.start,
+  );
+  takeWithinBudget(
+    pending,
+    (f) => {
+      const t0 = performance.now();
+      buildSprite(f, w, h);
+      return performance.now() - t0;
+    },
+    SPRITE_BUDGET_MS,
+  );
   for (const p of drawing.paths) {
     // Each path is revealed by a parameter u ∈ [0, 1] that advances at a steady
     // rate. A path is complete once u reaches 1.
@@ -267,8 +285,7 @@ function drawFill(
   w: number,
   h: number,
 ) {
-  if (f.sprite === undefined) buildSprite(f, w, h);
-  if (!f.sprite) return;
+  if (f.sprite === null) return;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -287,6 +304,23 @@ function drawFill(
     ctx.closePath();
     ctx.clip();
   }
-  ctx.drawImage(f.sprite, f.spriteX, f.spriteY);
+  if (f.sprite) {
+    ctx.drawImage(f.sprite, f.spriteX, f.spriteY);
+  } else {
+    // Sprite not built yet: a flat polygon in the face's center color, through the
+    // same reveal clip.
+    if (f.flat === undefined) {
+      const [r, g, b] = f.fill.shade(1 / 3, 1 / 3, 1 / 3);
+      f.flat = `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+    }
+    const [a, b, c] = f.fill.corners;
+    ctx.beginPath();
+    ctx.moveTo((a.x * w) / 1000 + w / 2, (a.y * h) / 1000 + h / 2);
+    ctx.lineTo((b.x * w) / 1000 + w / 2, (b.y * h) / 1000 + h / 2);
+    ctx.lineTo((c.x * w) / 1000 + w / 2, (c.y * h) / 1000 + h / 2);
+    ctx.closePath();
+    ctx.fillStyle = f.flat;
+    ctx.fill();
+  }
   ctx.restore();
 }

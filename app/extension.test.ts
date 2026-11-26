@@ -6,6 +6,7 @@ import { runSource } from "./interpreter";
 import { sampleBezier } from "./curves";
 import { renderPath, renderDrawing } from "./render";
 import { rasterizeTriangle } from "./raster";
+import { takeWithinBudget } from "./budget";
 import {
   CAMERA_DISTANCE,
   LIGHT,
@@ -466,4 +467,12 @@ test("ext reference lists new built-ins", () => {
   ]) {
     expect(page, `The built-in reference should list ${sig}`).toContain(sig);
   }
+});
+
+describe("ext sprite budget", () => {
+  test("ext sprite budget stops after budget", () => {
+    expect(takeWithinBudget([3, 3, 3, 3], (c) => c, 8)).toBe(3);
+    expect(takeWithinBudget([20], (c) => c, 8)).toBe(1);
+    expect(takeWithinBudget([], (c: number) => c, 8)).toBe(0);
+  });
 });

@@ -111,6 +111,7 @@ const out255 = (r: number, g: number, b: number): [number, number, number] => [
 ];
 
 /** Procedural environment: sky above (y negative), dark floor, horizon glow, softbox. */
+const envOut: [number, number, number] = [0, 0, 0];
 function env(rx: number, ry: number, rz: number): [number, number, number] {
   // y is down, so up is -ry. Sky 0.9 at the top to floor 0.08 at the bottom.
   const up = -ry;
@@ -121,7 +122,10 @@ function env(rx: number, ry: number, rz: number): [number, number, number] {
   v += 1.5 * smoothstep(0.92, 0.97, rl);
   // Slightly cool sky, neutral floor.
   const cool = up > 0 ? 0.08 * up : 0;
-  return [v * (1 - cool), v * (1 - cool * 0.4), v];
+  envOut[0] = v * (1 - cool);
+  envOut[1] = v * (1 - cool * 0.4);
+  envOut[2] = v;
+  return envOut; // shared scratch: read before the next call
 }
 
 export function shadeMaterial(
@@ -141,8 +145,10 @@ export function shadeMaterial(
     }
     case "glossy": {
       const k = 0.15 + 0.85 * d;
-      const h = normalize(LIGHT.x + toEye.x, LIGHT.y + toEye.y, LIGHT.z + toEye.z);
-      const s = 0.6 * Math.pow(Math.max(0, nx * h.x + ny * h.y + nz * h.z), m.shininess);
+      let hx = LIGHT.x + toEye.x, hy = LIGHT.y + toEye.y, hz = LIGHT.z + toEye.z;
+      const hl = Math.hypot(hx, hy, hz);
+      if (hl > 0) { hx /= hl; hy /= hl; hz /= hl; } else { hx = 0; hy = 0; hz = -1; }
+      const s = 0.6 * Math.pow(Math.max(0, nx * hx + ny * hy + nz * hz), m.shininess);
       return out255(cr * k + s, cg * k + s, cb * k + s);
     }
     case "metal": {

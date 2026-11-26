@@ -145,6 +145,8 @@ body {
 .reference-body {
   padding: 4px 12px 10px;
   border-top: 1px solid #3a3a5e;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 .reference-group {
   margin-top: 8px;
