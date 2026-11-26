@@ -5,3 +5,5 @@ dist/
 .DS_Store
 .superpowers/
 .server_logs/
+.provenance/
+.provenance-manifest
