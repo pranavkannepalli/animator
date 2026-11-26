@@ -35,6 +35,8 @@ fn builtins() -> Bindings {
   dict.from_list([
     builtin("random", 2, builtin_random),
     builtin("abs", 1, builtin_abs),
+    builtin("sin", 2, builtin_sin),
+    builtin("cos", 2, builtin_cos),
     builtin("==", 2, builtin_eq),
     builtin("!=", 2, builtin_not_eq),
     // The parser only calls these once it has evaluated the left side to decide
@@ -225,6 +227,28 @@ fn builtin_abs(args: List(Value)) -> Result(Value, EvalError) {
   case args {
     [VInt(n)] -> Ok(VInt(int.absolute_value(n)))
     _ -> expects("abs", "one int")
+  }
+}
+
+@external(javascript, "./trig_ffi.mjs", "sin_degrees")
+fn sin_degrees(degrees: Int, scale: Int) -> Int
+
+@external(javascript, "./trig_ffi.mjs", "cos_degrees")
+fn cos_degrees(degrees: Int, scale: Int) -> Int
+
+// round(scale * sin(degrees)) as an integer.
+fn builtin_sin(args: List(Value)) -> Result(Value, EvalError) {
+  case args {
+    [VInt(d), VInt(s)] -> Ok(VInt(sin_degrees(d, s)))
+    _ -> expects("sin", "two ints")
+  }
+}
+
+// round(scale * cos(degrees)) as an integer.
+fn builtin_cos(args: List(Value)) -> Result(Value, EvalError) {
+  case args {
+    [VInt(d), VInt(s)] -> Ok(VInt(cos_degrees(d, s)))
+    _ -> expects("cos", "two ints")
   }
 }
 

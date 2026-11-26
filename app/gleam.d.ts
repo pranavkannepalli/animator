@@ -23,6 +23,52 @@ declare module "*/shape.mjs" {
   export interface Path$ {
     readonly _type: "Path";
   }
+  export interface Color$ {
+    readonly _type: "Color";
+  }
+  export interface Vec3$ {
+    readonly _type: "Vec3";
+  }
+  export interface Material$ {
+    readonly _type: "Material";
+  }
+  export function Color$Rgb$r(color: Color$): number;
+  export function Color$Rgb$g(color: Color$): number;
+  export function Color$Rgb$b(color: Color$): number;
+  export function Vec3$Vec3$x(v: Vec3$): number;
+  export function Vec3$Vec3$y(v: Vec3$): number;
+  export function Vec3$Vec3$z(v: Vec3$): number;
+  export function Material$isMatte(m: Material$): boolean;
+  export function Material$isGlossy(m: Material$): boolean;
+  export function Material$isMetal(m: Material$): boolean;
+  export function Material$isToon(m: Material$): boolean;
+  export function Material$Matte$color(m: Material$): Color$;
+  export function Material$Glossy$color(m: Material$): Color$;
+  export function Material$Glossy$shininess(m: Material$): number;
+  export function Material$Metal$color(m: Material$): Color$;
+  export function Material$Toon$color(m: Material$): Color$;
+  export function Material$Toon$bands(m: Material$): number;
+  export function Shape$isLine(s: Shape$): boolean;
+  export function Shape$isBezier(s: Shape$): boolean;
+  export function Shape$isColored(s: Shape$): boolean;
+  export function Shape$isGradientTriangle(s: Shape$): boolean;
+  export function Shape$isFace(s: Shape$): boolean;
+  export function Shape$Bezier$p0(s: Shape$): Point$;
+  export function Shape$Bezier$p1(s: Shape$): Point$;
+  export function Shape$Bezier$p2(s: Shape$): Point$;
+  export function Shape$Bezier$p3(s: Shape$): Point$;
+  export function Shape$Colored$shape(s: Shape$): Shape$;
+  export function Shape$Colored$color(s: Shape$): Color$;
+  export function Shape$GradientTriangle$a(s: Shape$): Point$;
+  export function Shape$GradientTriangle$b(s: Shape$): Point$;
+  export function Shape$GradientTriangle$c(s: Shape$): Point$;
+  export function Shape$GradientTriangle$ca(s: Shape$): Color$;
+  export function Shape$GradientTriangle$cb(s: Shape$): Color$;
+  export function Shape$GradientTriangle$cc(s: Shape$): Color$;
+  export function Shape$Face$a(s: Shape$): Vec3$;
+  export function Shape$Face$b(s: Shape$): Vec3$;
+  export function Shape$Face$c(s: Shape$): Vec3$;
+  export function Shape$Face$material(s: Shape$): Material$;
   export function Point$Point$x(point: Point$): number;
   export function Point$Point$y(point: Point$): number;
   export function Shape$Line$start(shape: Shape$): Point$;

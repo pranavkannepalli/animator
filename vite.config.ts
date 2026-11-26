@@ -51,6 +51,6 @@ export default defineConfig({
   server: { port: 8000 },
   test: {
     environment: "node",
-    include: ["test/app/**/*.test.{ts,tsx}"],
+    include: ["test/app/**/*.test.{ts,tsx}", "app/**/*.test.{ts,tsx}"],
   },
 });

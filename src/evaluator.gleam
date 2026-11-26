@@ -31,6 +31,16 @@ pub const constructors: List(Constructor) = [
   #("Point", ["x", "y"]),
   #("Line", ["start", "end"]),
   #("Path", ["shape", "start", "end", "thickness"]),
+  #("Bezier", ["p0", "p1", "p2", "p3"]),
+  #("Colored", ["shape", "color"]),
+  #("GradientTriangle", ["a", "b", "c", "ca", "cb", "cc"]),
+  #("Face", ["a", "b", "c", "material"]),
+  #("Rgb", ["r", "g", "b"]),
+  #("Vec3", ["x", "y", "z"]),
+  #("Matte", ["color"]),
+  #("Glossy", ["color", "shininess"]),
+  #("Metal", ["color"]),
+  #("Toon", ["color", "bands"]),
 ]
 
 /// The name-to-value bindings of a local frame (an immutable Gleam Dict).
@@ -108,10 +118,11 @@ fn eval(expr: Expr, env: Env) -> Result(Value, EvalError) {
     LiteralList(elems, rest) -> eval_list(elems, rest, env)
     Call(fn_expr, operands) ->
       case eval(fn_expr, env) {
-        Ok(function) -> case list.try_map(operands, fn(operand) {eval(operand, env)}) {
-          Ok(value) -> apply(function, value)
-          Error(e) -> Error(e)
-        }
+        Ok(function) ->
+          case list.try_map(operands, fn(operand) { eval(operand, env) }) {
+            Ok(value) -> apply(function, value)
+            Error(e) -> Error(e)
+          }
         Error(e) -> Error(e)
       }
     // Evaluate the expression v exactly once, then extend env to include
@@ -121,23 +132,24 @@ fn eval(expr: Expr, env: Env) -> Result(Value, EvalError) {
         Error(e) -> Error(e)
         Ok(value) -> {
           let zipped = [#(name, value)]
-          let env =  extend(env, zipped)
+          let env = extend(env, zipped)
           eval(body, env)
         }
       }
     Case(subject, arms) ->
       case eval(subject, env) {
-        Ok(value) -> case find_arm(value, arms) {
-          Ok(#(bindings, body)) -> {
-            let env = extend(env, bindings)
-            eval(body, env)
+        Ok(value) ->
+          case find_arm(value, arms) {
+            Ok(#(bindings, body)) -> {
+              let env = extend(env, bindings)
+              eval(body, env)
+            }
+            Error(Nil) -> Error(errors.NoMatchingCase)
           }
-          Error(Nil) -> Error(errors.NoMatchingCase)
-        }
         Error(e) -> Error(e)
       }
     Lambda(params, body) -> Ok(VFunc(UserFn("lambda", params, body, env)))
-    FieldAccess(record, field) -> 
+    FieldAccess(record, field) ->
       case eval(record, env) {
         Error(e) -> Error(e)
         Ok(v) -> get_field(v, field)
@@ -155,12 +167,10 @@ fn eval_list(
 ) -> Result(Value, EvalError) {
   case list.try_map(elems, fn(e) { eval(e, env) }), rest {
     Error(e), _ -> Error(e)
-    Ok(head), None ->
-      Ok(VList(head))
+    Ok(head), None -> Ok(VList(head))
     Ok(head), Some(r) ->
       case eval(r, env) {
-        Ok(VList(tail)) ->
-          Ok(VList(list.append(head, tail)))
+        Ok(VList(tail)) -> Ok(VList(list.append(head, tail)))
         Ok(other) ->
           Error(TypeError("`..` expects a list, got " <> describe(other)))
         Error(e) -> Error(e)
@@ -179,14 +189,12 @@ pub fn apply(f: Value, args: List(Value)) -> Result(Value, EvalError) {
         False -> Error(wrong_num_args(callable.name, wanted, list.length(args)))
         True ->
           case callable {
-            Builtin(_, _, run) ->
-              run(args)
-            UserFn(_, params, body, parent) ->
-              {
-                let bindings = dict.from_list(list.zip(params, args))
-                let env = Local(bindings, parent)
-                eval(body, env)
-              }
+            Builtin(_, _, run) -> run(args)
+            UserFn(_, params, body, parent) -> {
+              let bindings = dict.from_list(list.zip(params, args))
+              let env = Local(bindings, parent)
+              eval(body, env)
+            }
           }
       }
     }
@@ -284,7 +292,8 @@ fn match_list(
     }
     [p, ..pres], _, [v, ..vrest] -> {
       case match_pattern(p, v), match_list(pres, rest, vrest) {
-        Ok(first_bindings), Ok(rest_bindings) -> Ok(list.append(first_bindings, rest_bindings))
+        Ok(first_bindings), Ok(rest_bindings) ->
+          Ok(list.append(first_bindings, rest_bindings))
         _, _ -> Error(Nil)
       }
     }

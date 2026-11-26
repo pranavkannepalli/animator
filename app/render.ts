@@ -26,5 +26,7 @@ export function renderPath(path: Path, color: string): RenderPath {
     end: path.end,
   };
   const shape = path.shape;
-  return { ...timing, points: [shape.start, shape.end] };
+  // Only lines render until the stroke shapes are supported.
+  const points = shape.kind === "line" ? [shape.start, shape.end] : [];
+  return { ...timing, points };
 }
