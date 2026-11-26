@@ -6,9 +6,12 @@
 // just canvas strokes — which is what lets many paths animate at high frames per
 // second.
 
-import type { RenderPath } from "./render";
+import { rasterizeTriangle } from "./raster";
+import type { RenderFill, RenderPath } from "./render";
+import type { Point } from "./shape";
 
 interface CanvasPath {
+  readonly kind: "stroke";
   readonly pts: Float64Array; // [x0, y0, x1, y1, ...]
   readonly thickness: number;
   readonly color: string;
@@ -16,9 +19,23 @@ interface CanvasPath {
   readonly end: number;
 }
 
+// A filled triangle; its pixels are rasterized lazily into `sprite` the first time
+// it is needed (undefined = not built yet, null = nothing to draw).
+interface CanvasFill {
+  readonly kind: "fill";
+  readonly fill: RenderFill;
+  readonly start: number;
+  readonly end: number;
+  sprite?: HTMLCanvasElement | null;
+  spriteX: number;
+  spriteY: number;
+}
+
+type CanvasItem = CanvasPath | CanvasFill;
+
 let canvas: HTMLCanvasElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;
-let drawing: { paths: CanvasPath[]; endClock: number } = {
+let drawing: { paths: CanvasItem[]; endClock: number } = {
   paths: [],
   endClock: Infinity,
 };
@@ -43,15 +60,26 @@ const MAX_FRAMES_WITHOUT_CANVAS = 600;
 export function setDrawing(renderPaths: ReadonlyArray<RenderPath>) {
   // Each path's points are packed into a flat Float64Array so the per-frame draw
   // loop touches only contiguous numbers.
-  // Fills are not drawn yet; only strokes reach the canvas.
-  const strokes = renderPaths.filter((p) => p.kind === "stroke");
-  const paths: CanvasPath[] = strokes.map((p) => ({
-    pts: new Float64Array(p.points.flatMap((q) => [q.x, q.y])),
-    thickness: p.thickness,
-    color: p.color,
-    start: p.start,
-    end: p.end,
-  }));
+  // Fills keep list order with strokes; their sprites are built lazily in render.
+  const paths: CanvasItem[] = renderPaths.map((p) =>
+    p.kind === "stroke"
+      ? {
+          kind: "stroke",
+          pts: new Float64Array(p.points.flatMap((q) => [q.x, q.y])),
+          thickness: p.thickness,
+          color: p.color,
+          start: p.start,
+          end: p.end,
+        }
+      : {
+          kind: "fill",
+          fill: p,
+          start: p.start,
+          end: p.end,
+          spriteX: 0,
+          spriteY: 0,
+        },
+  );
   // Keep the current clock across drawing swaps: dragging the shape slider on an
   // already-finished drawing shows the new shape complete, rather than restarting.
   // `endClock` is the moment the last path finishes drawing, past which the frame
@@ -68,7 +96,7 @@ export function setDrawing(renderPaths: ReadonlyArray<RenderPath>) {
 // time (u = 1). A path finishes at its `end` time, or right at `start` when it
 // has no positive duration (end ≤ start, an instant path). An empty drawing
 // has nothing to finish, so time runs on unbounded (Infinity).
-function drawingEndClock(paths: ReadonlyArray<CanvasPath>): number {
+function drawingEndClock(paths: ReadonlyArray<CanvasItem>): number {
   let end = Infinity;
   for (const p of paths) {
     const finish = Math.max(p.start, p.end);
@@ -116,6 +144,8 @@ function ensureSize(canvas: HTMLCanvasElement) {
   if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
     canvas.width = w;
     canvas.height = h;
+    // Sprites are in device pixels, so a new size invalidates them.
+    for (const p of drawing.paths) if (p.kind === "fill") p.sprite = undefined;
   }
 }
 
@@ -161,7 +191,8 @@ function render() {
     // time instead, so a just-begun path is shown at rest at u = 0
     // rather than staying hidden until the clock advances.
     if (clock >= p.start) {
-      drawUpToU(ctx, p, u);
+      if (p.kind === "stroke") drawUpToU(ctx, p, u);
+      else drawFill(ctx, p, u, w, h);
     }
   }
 }
@@ -170,7 +201,7 @@ function render() {
 // linearly from its start time to its end time — 0 before it starts, 1 once
 // done. A path with no positive duration (end ≤ start) appears complete the
 // moment it starts.
-function penU(p: CanvasPath): number {
+function penU(p: CanvasItem): number {
   const duration = p.end - p.start;
   if (duration <= 0) return clock >= p.start ? 1 : 0;
   const u = (clock - p.start) / duration;
@@ -204,4 +235,58 @@ function drawUpToU(ctx: CanvasRenderingContext2D, p: CanvasPath, u: number) {
   ctx.lineWidth = p.thickness;
   ctx.strokeStyle = p.color;
   ctx.stroke();
+}
+
+// Rasterize a fill's triangle into an offscreen canvas, mapping its world corners
+// to device pixels with the same transform render() uses.
+function buildSprite(f: CanvasFill, w: number, h: number) {
+  const dev = f.fill.corners.map((q) => ({
+    x: (q.x * w) / 1000 + w / 2,
+    y: (q.y * h) / 1000 + h / 2,
+  })) as [Point, Point, Point];
+  const s = rasterizeTriangle(dev, f.fill.shade);
+  f.sprite = null;
+  if (!s) return;
+  const off = document.createElement("canvas");
+  off.width = s.width;
+  off.height = s.height;
+  const octx = off.getContext("2d");
+  if (!octx) return;
+  octx.putImageData(new ImageData(new Uint8ClampedArray(s.data), s.width, s.height), 0, 0);
+  f.sprite = off;
+  f.spriteX = s.x;
+  f.spriteY = s.y;
+}
+
+// Draw a fill's sprite, revealed by clipping to the triangle scaled about its
+// first corner by u (so it grows out of that corner).
+function drawFill(
+  ctx: CanvasRenderingContext2D,
+  f: CanvasFill,
+  u: number,
+  w: number,
+  h: number,
+) {
+  if (f.sprite === undefined) buildSprite(f, w, h);
+  if (!f.sprite) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  if (u < 1) {
+    const [a, b, c] = f.fill.corners;
+    const at = (q: Point) => [
+      ((a.x + u * (q.x - a.x)) * w) / 1000 + w / 2,
+      ((a.y + u * (q.y - a.y)) * h) / 1000 + h / 2,
+    ];
+    ctx.beginPath();
+    for (const [i, q] of [a, b, c].entries()) {
+      const [x, y] = at(q);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.clip();
+  }
+  ctx.drawImage(f.sprite, f.spriteX, f.spriteY);
+  ctx.restore();
 }

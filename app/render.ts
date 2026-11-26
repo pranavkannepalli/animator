@@ -71,7 +71,22 @@ export function renderPath(path: Path, color: string): RenderItem {
       ...timing,
     };
   }
-  // Gradient fills (Task 4) and faces (Task 5) render as nothing for now.
+  if (shape.kind === "gradient") {
+    const [ca, cb, cc] = shape.colors;
+    return {
+      kind: "fill",
+      corners: shape.corners,
+      shade: (w0, w1, w2) => [
+        w0 * ca.r + w1 * cb.r + w2 * cc.r,
+        w0 * ca.g + w1 * cb.g + w2 * cc.g,
+        w0 * ca.b + w1 * cb.b + w2 * cc.b,
+      ],
+      layer: "2d",
+      depth: 0,
+      ...timing,
+    };
+  }
+  // Faces (Task 5) render as nothing for now.
   return {
     kind: "stroke",
     points: [],

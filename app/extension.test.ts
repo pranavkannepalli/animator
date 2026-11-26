@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { runSource } from "./interpreter";
 import { sampleBezier } from "./curves";
 import { renderPath, renderDrawing } from "./render";
+import { rasterizeTriangle } from "./raster";
 
 function draw(body: string) {
   return runSource(50, `fn draw(s: Int) -> List(Path) {\n${body}\n}\n`);
@@ -169,5 +170,83 @@ describe("ext curves and strokes", () => {
       "hsl(0, 75%, 65%)",
       "hsl(37, 75%, 65%)",
     ]);
+  });
+});
+
+describe("ext rasterizer", () => {
+  const tri = [
+    { x: 0, y: 0 },
+    { x: 40, y: 0 },
+    { x: 0, y: 40 },
+  ] as const;
+  const rgb = (w0: number, w1: number, w2: number) =>
+    [255 * w0, 255 * w1, 255 * w2] as const;
+  const px = (s: NonNullable<ReturnType<typeof rasterizeTriangle>>, x: number, y: number) => {
+    const i = ((y - s.y) * s.width + (x - s.x)) * 4;
+    return Array.from(s.data.slice(i, i + 4));
+  };
+
+  test("ext rasterize corner colors", () => {
+    const s = rasterizeTriangle(tri, rgb)!;
+    expect(px(s, 1, 1)[0]).toBeGreaterThan(200);
+    expect(px(s, 38, 1)[1]).toBeGreaterThan(200);
+  });
+
+  test("ext rasterize centroid blend", () => {
+    const s = rasterizeTriangle(tri, rgb)!;
+    for (const c of px(s, 13, 13).slice(0, 3)) expect(Math.abs(c - 85)).toBeLessThan(15);
+  });
+
+  test("ext rasterize winding independent", () => {
+    const a = rasterizeTriangle(tri, rgb)!;
+    const b = rasterizeTriangle([tri[2], tri[1], tri[0]], (w0, w1, w2) => rgb(w2, w1, w0))!;
+    expect(Array.from(b.data)).toEqual(Array.from(a.data));
+  });
+
+  test("ext rasterize dilates edges", () => {
+    const t1 = [{ x: 3.3, y: 2.2 }, { x: 30.7, y: 4.1 }, { x: 10.2, y: 31.9 }] as const;
+    const t2 = [t1[1], t1[2], { x: 35.5, y: 33.3 }] as const;
+    const white = () => [255, 255, 255] as const;
+    const sprites = [rasterizeTriangle(t1, white)!, rasterizeTriangle(t2, white)!];
+    const W = 50;
+    const alpha = new Uint8Array(W * W);
+    for (const s of sprites)
+      for (let y = 0; y < s.height; y++)
+        for (let x = 0; x < s.width; x++)
+          if (s.data[(y * s.width + x) * 4 + 3] > 0) alpha[(y + s.y) * W + x + s.x] = 255;
+    const [a, b] = [t1[1], t1[2]];
+    let checked = 0;
+    for (let y = 0; y < W; y++)
+      for (let x = 0; x < W; x++) {
+        const cx = x + 0.5, cy = y + 0.5;
+        const cross = (b.x - a.x) * (cy - a.y) - (b.y - a.y) * (cx - a.x);
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const along = ((cx - a.x) * (b.x - a.x) + (cy - a.y) * (b.y - a.y)) / (len * len);
+        if (Math.abs(cross) / len < 0.5 && along > 0.05 && along < 0.95) {
+          checked++;
+          expect(alpha[y * W + x]).toBe(255);
+        }
+      }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  test("ext rasterize skips degenerate triangles", () => {
+    const flat = [{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 10 }] as const;
+    expect(rasterizeTriangle(flat, rgb)).toBeNull();
+    expect(rasterizeTriangle([tri[0], tri[1], { x: NaN, y: 3 }], rgb)).toBeNull();
+  });
+
+  test("ext gradient renders as a fill", () => {
+    const g = {
+      kind: "gradient" as const,
+      corners: tri,
+      colors: [{ r: 255, g: 0, b: 0 }, { r: 0, g: 255, b: 0 }, { r: 0, g: 0, b: 255 }] as const,
+    };
+    const out = renderPath({ shape: g, start: 1, end: 3, thickness: 1 }, "x");
+    if (out.kind !== "fill") throw new Error("expected fill");
+    expect(out.layer).toBe("2d");
+    expect(out.depth).toBe(0);
+    expect(out.shade(0.5, 0.5, 0)).toEqual([127.5, 127.5, 0]);
+    expect(renderDrawing([{ shape: g, start: 0, end: 1, thickness: 1 }])[0].kind).toBe("fill");
   });
 });
