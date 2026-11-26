@@ -1,0 +1,36 @@
+{
+  "name": "animator-ts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A web app for animating shapes described by functional Gleam code.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "gleam build && tsgo -p . && vite build",
+    "check": "gleam build && tsgo -p .",
+    "format": "prettier --write .",
+    "pretest": "gleam build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.18.6",
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/language": "^6.11.2",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.38.1",
+    "@lezer/highlight": "^1.2.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@typescript/native-preview": "^7.0.0-dev.20260707.2",
+    "@vitejs/plugin-react": "^4.6.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,7 @@
+build/
+dist/
+package-lock.json
+*.md
+# Gleam's, which `gleam format` and the shared Gleam project own.
+src/
+test/*.mjs
