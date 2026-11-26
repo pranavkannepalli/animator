@@ -12,7 +12,7 @@ import {
 } from "./data";
 import { EditorPanel } from "./Editor";
 import { runSource } from "./interpreter";
-import { renderPath, resetClock, setDrawing, setSpeed } from "./render";
+import { renderDrawing, resetClock, setDrawing, setSpeed } from "./render";
 
 // The code that a new drawing starts with.
 const NEW_DRAWING_CODE =
@@ -27,11 +27,6 @@ const SHAPE_START = 50;
 const SPEED_MIN = -3;
 const SPEED_MAX = 3;
 const SPEED_STEP = 0.25;
-
-/** A colour for the path at this index, cycling around the colour wheel. */
-function pathColor(index: number): string {
-  return `hsl(${(index * 37) % 360}, 75%, 65%)`;
-}
 
 // ── The app ───────────────────────────────────────────────────────────────────
 
@@ -61,9 +56,7 @@ export default function App() {
   // canvas instead. The clock keeps running, so a finished drawing redrawn at a
   // new slider value appears complete.
   useEffect(() => {
-    setDrawing(
-      result.ok ? result.paths.map((p, i) => renderPath(p, pathColor(i))) : [],
-    );
+    setDrawing(result.ok ? renderDrawing(result.paths) : []);
   }, [source, shapeSlider]);
 
   // Keep localStorage up to date with every edit, switch, and new drawing.

@@ -43,7 +43,9 @@ const MAX_FRAMES_WITHOUT_CANVAS = 600;
 export function setDrawing(renderPaths: ReadonlyArray<RenderPath>) {
   // Each path's points are packed into a flat Float64Array so the per-frame draw
   // loop touches only contiguous numbers.
-  const paths: CanvasPath[] = renderPaths.map((p) => ({
+  // Fills are not drawn yet; only strokes reach the canvas.
+  const strokes = renderPaths.filter((p) => p.kind === "stroke");
+  const paths: CanvasPath[] = strokes.map((p) => ({
     pts: new Float64Array(p.points.flatMap((q) => [q.x, q.y])),
     thickness: p.thickness,
     color: p.color,

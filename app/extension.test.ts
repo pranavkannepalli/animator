@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { runSource } from "./interpreter";
+import { sampleBezier } from "./curves";
+import { renderPath, renderDrawing } from "./render";
 
 function draw(body: string) {
   return runSource(50, `fn draw(s: Int) -> List(Path) {\n${body}\n}\n`);
@@ -107,5 +109,65 @@ describe("ext language surface", () => {
         start: { x: 0, y: 0 },
         end: { x: 100, y: 100 },
       });
+  });
+});
+
+describe("ext curves and strokes", () => {
+  const A = { x: 0, y: 0 };
+  const B = { x: 10, y: 400 };
+  const C2 = { x: 300, y: -200 };
+  const D = { x: 320, y: 50 };
+
+  test("ext bezier endpoints and count", () => {
+    const pts = sampleBezier(A, B, C2, D);
+    expect(pts.length).toBe(65);
+    expect(pts[0]).toEqual(A);
+    expect(pts[64]).toEqual(D);
+  });
+
+  test("ext bezier even spacing", () => {
+    const pts = sampleBezier(A, B, C2, D);
+    const lens = pts.slice(1).map((q, i) => Math.hypot(q.x - pts[i].x, q.y - pts[i].y));
+    expect(Math.max(...lens) / Math.min(...lens)).toBeLessThan(1.05);
+  });
+
+  test("ext colored stroke color", () => {
+    const item = renderPath(
+      {
+        shape: {
+          kind: "colored",
+          shape: { kind: "line", start: A, end: D },
+          color: { r: 255, g: 0, b: 0 },
+        },
+        start: 0,
+        end: 1,
+        thickness: 1,
+      },
+      "hsl(0, 0%, 0%)",
+    );
+    expect(item.kind).toBe("stroke");
+    if (item.kind === "stroke") expect(item.color).toBe("rgb(255, 0, 0)");
+  });
+
+  test("ext straight bezier is a line", () => {
+    const pts = sampleBezier(
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 250, y: 0 },
+      { x: 300, y: 0 },
+    );
+    for (const q of pts) expect(q.y).toBe(0);
+  });
+
+  test("ext renderDrawing colors lines by index", () => {
+    const line = { kind: "line" as const, start: A, end: D };
+    const out = renderDrawing([
+      { shape: line, start: 0, end: 1, thickness: 1 },
+      { shape: line, start: 0, end: 1, thickness: 1 },
+    ]);
+    expect(out.map((o) => o.kind === "stroke" && o.color)).toEqual([
+      "hsl(0, 75%, 65%)",
+      "hsl(37, 75%, 65%)",
+    ]);
   });
 });
